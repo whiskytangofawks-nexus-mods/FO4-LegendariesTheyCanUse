@@ -47,8 +47,6 @@ Formlist Property WeaponTypeGrenadesKeywordList Auto Const Mandatory
 ObjectMod Property TestLegendaryMod Auto Const
 {Has no effect. It takes the place in an item that a legendary mod takes}
 GlobalVariable Property bEnableLegendaryFallback Auto Const
-Formlist Property LegendaryItemActorTypes Auto Const Mandatory
-{Keywords of the actors that wear a legendary item}
 
 ;---Events---------------------------------------------------
 
@@ -95,7 +93,7 @@ ObjectReference Function GenerateLegendaryItem(ObjectReference ObjectToSpawnIn, 
 
 	Actor wearer = ObjectToSpawnIn as Actor
 	if wearer
-		if wearer.HasKeywordInFormList(LegendaryItemActorTypes) && MakeWornItemLegendary(wearer, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
+		if MakeWornItemLegendary(wearer, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
 			return None
 		endif
 		if bEnableLegendaryFallback.GetValue() == 0

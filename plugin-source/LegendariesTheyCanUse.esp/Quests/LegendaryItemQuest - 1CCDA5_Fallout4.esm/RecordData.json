@@ -318,11 +318,6 @@
             "Object": "1CCDA8:Fallout4.esm"
           },
           {
-            "MutagenObjectType": "ScriptObjectProperty",
-            "Name": "LegendaryItemActorTypes",
-            "Object": "000427:LegendariesTheyCanUse.esp"
-          },
-          {
             "MutagenObjectType": "ScriptStructListProperty",
             "Name": "LegendaryModRules",
             "Structs": [
