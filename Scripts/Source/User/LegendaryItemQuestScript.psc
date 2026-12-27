@@ -45,8 +45,10 @@ Formlist Property WeaponTypeGrenadesKeywordList Auto Const Mandatory
 {autofill}
 
 ObjectMod Property TestLegendaryMod Auto Const
+{Has no effect. It takes the place in an item that a legendary mod takes}
 GlobalVariable Property bEnableLegendaryFallback Auto Const
-ObjectMod Property IncreasedCost Auto Const
+Formlist Property LegendaryItemActorTypes Auto Const Mandatory
+{Keywords of the actors that wear a legendary item}
 
 ;---Events---------------------------------------------------
 
@@ -83,6 +85,7 @@ EndFunction
 ;------------------------------------------------------
 
 ObjectReference Function GenerateLegendaryItem(ObjectReference ObjectToSpawnIn, LeveledItem LeveledListOfItemsToSpawn = None, FormList ListOfSpecificModsToChooseFrom = None, FormList ListOfSpecificModsToDisallow = None)
+	debug.trace(self + "GenerateLegendaryItem() ObjectToSpawnIn:" + ObjectToSpawnIn)
 	if ObjectToSpawnIn.GetValue(SpawnedLegendaryItem) > 0
 		debug.trace(self + "GenerateLegendaryItem() not spawning object because ObjectToSpawnIn already spawned a legendary object. " + ObjectToSpawnIn)
 		RETURN None
@@ -90,90 +93,100 @@ ObjectReference Function GenerateLegendaryItem(ObjectReference ObjectToSpawnIn, 
 
 	ObjectToSpawnIn.SetValue(SpawnedLegendaryItem, 1)
 
-	GenarateLegendaryItemGeneric(false, ObjectToSpawnIn, LeveledListOfItemsToSpawn, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
+	Actor wearer = ObjectToSpawnIn as Actor
+	if wearer
+		if wearer.HasKeywordInFormList(LegendaryItemActorTypes) && MakeWornItemLegendary(wearer, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
+			return None
+		endif
+		if bEnableLegendaryFallback.GetValue() == 0
+			return None
+		endif
+	endif
+
+	return SpawnLegendaryItem(ObjectToSpawnIn, LeveledListOfItemsToSpawn, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
 endFunction
 
 ;------------------------------------------------------
 
-ObjectReference Function GenarateLegendaryItemGeneric(Bool isCont, ObjectReference ObjectToSpawnIn, LeveledItem LeveledListOfItemsToSpawn = None, FormList ListOfSpecificModsToChooseFrom = None, FormList ListOfSpecificModsToDisallow = None)
-	debug.trace(self + "GenerateLegendaryItem() ObjectToSpawnIn:" + ObjectToSpawnIn)
-	debug.trace(self + "GenerateLegendaryItem() LeveledListOfItemsToSpawn:" + LeveledListOfItemsToSpawn)
-	debug.trace(self + "GenerateLegendaryItem() ListOfSpecificModsToChooseFrom:" + ListOfSpecificModsToChooseFrom)
-	debug.trace(self + "GenerateLegendaryItem() ListOfSpecificModsToDisallow:" + ListOfSpecificModsToDisallow)
-	
-	LeveledItem spawnList
+bool Function MakeWornItemLegendary(Actor wearer, FormList ListOfSpecificModsToChooseFrom, FormList ListOfSpecificModsToDisallow)
+	int slotCount = 44
+	int firstSlot = Utility.RandomInt(0, slotCount - 1)
+	int slotsChecked = 0
+	while slotsChecked < slotCount
+		int slot = (firstSlot + slotsChecked) % slotCount
+		Form worn = wearer.GetWornItem(slot).item
+		if (worn as Weapon || worn as Armor) && wearer.GetItemCount(worn) == 1
+			;a copy shows which effects fit the item and its mods, and leaves the item on its wearer
+			ObjectReference copy = wearer.PlaceAtMe(worn, 1, false, true, false)
+			ObjectMod[] wornMods = wearer.GetWornItemMods(slot)
+			int i = 0
+			while i < wornMods.length
+				copy.AttachMod(wornMods[i])
+				i += 1
+			endwhile
+			ObjectMod legendaryMod = AddLegendaryMod(copy, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
+			copy.Delete()
+			if legendaryMod && wearer.AttachModToInventoryItem(worn, legendaryMod)
+				debug.trace(self + "MakeWornItemLegendary() added " + legendaryMod + " to " + worn + " on " + wearer)
+				return true
+			endif
+		endif
+		slotsChecked += 1
+	endwhile
+	debug.trace(self + "MakeWornItemLegendary() found nothing to make legendary on " + wearer)
+	return false
+endFunction
 
-	if LeveledListOfItemsToSpawn
-		spawnlist = LeveledListOfItemsToSpawn
-	else ;use default defined on this quest script
-		debug.trace(self + "GenerateLegendaryItem() LeveledListOfItemsToSpawn is not set, so using default.")
-		spawnlist = LGND_PossibleLegendaryItemBaseLists
+;------------------------------------------------------
+
+ObjectReference Function SpawnLegendaryItem(ObjectReference ObjectToSpawnIn, LeveledItem LeveledListOfItemsToSpawn, FormList ListOfSpecificModsToChooseFrom, FormList ListOfSpecificModsToDisallow)
+	LeveledItem spawnList = LeveledListOfItemsToSpawn
+	if !spawnList
+		spawnList = LGND_PossibleLegendaryItemBaseLists
 	endif
 
-	debug.trace(self + "GenerateLegendaryItem() spawnlist:" + spawnlist)
-	
-	Form result = tryToAttachLegendaryToItemInInventory(ObjectToSpawnIn, isCont)
-	
-
-	if !result && !isCont && bEnableLegendaryFallback
-		ObjectReference newItem = tryPlaceAtMe(spawnlist as Form, ObjectToSpawnIn)
-		if !newItem
-			Game.Warning(self + "GenerateLegendaryItem() tryPlaceAtMe call failed to return an item")
-			return none
-		endIf
-		newItem.enable()
-		ObjectMod legendaryMod = getLegendaryForItem(newItem, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
-		bool success = newItem.AttachMod(legendaryMod)	
-		if success
-			debug.trace(self + "GenerateLegendaryItem() attachMod(LegendaryItem) was successful")
-			ObjectToSpawnIn.additem(newItem)
-			return newItem
-		endIf
-		Game.Warning(self + "GenerateLegendaryItem() attachMod(LegendaryItem) failed")
+	ObjectReference item = tryPlaceAtMe(spawnList, ObjectToSpawnIn)
+	if !item
+		Game.Warning(self + "SpawnLegendaryItem() tryPlaceAtMe call failed to return an item")
 		return none
-	endIF
-	
+	endIf
+	if !AddLegendaryMod(item, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
+		Game.Warning(self + "SpawnLegendaryItem() could not add an effect to " + item)
+		item.Delete()
+		return none
+	endif
+
+	Weapon itemWeapon = item.GetBaseObject() as Weapon
+	if itemWeapon && itemWeapon.GetAmmo()
+		int i = AmmoData.FindStruct("AmmoType", itemWeapon.GetAmmo())
+		if i >= 0
+			ObjectToSpawnIn.AddItem(AmmoData[i].AmmoLeveledList, AmmoData[i].Count)
+		endif
+	endif
+
+	item.Enable()
+	ObjectToSpawnIn.AddItem(item)
+	return item
 EndFunction
 
 ;------------------------------------------------------
 
-Form Function tryToAttachLegendaryToItemInInventory(ObjectReference ObjectToSpawnIn, bool isCont)
-		Form[] inventory = ObjectToSpawnIn.GetInventoryItems()	
-		if inventory.length == 0
-			return none
-		endIf
-
-		int i = utility.RandomInt(0, inventory.length-1)
-		int itemsChecked = 0
-		while (itemsChecked < inventory.length)
-			debug.trace(self + "Examining candidate for legendary item " + inventory[i])
-			Weapon weap = inventory[i] as Weapon
-			Armor armo = inventory[i] as Armor
-			If (weap || armo) && ObjectToSpawnIn.GetItemCount(inventory[i]) == 1 && ObjectToSpawnIn.attachModToInventoryItem(inventory[i], testLegendaryMod)
-				debug.trace(self + "Found candidate for legendary item " + inventory[i])
-				
-				ObjectMod legendaryMod = getLegendaryForItem(inventory[i])
-				if legendaryMod && ObjectToSpawnIn.attachModToInventoryItem(inventory[i], legendaryMod)
-					debug.trace(self + "tryToAttachLegendaryToItemInInventory() attached legendary mod to item already in inventory.")
-					if (isCont)
-						ObjectToSpawnIn.attachModToInventoryItem(inventory[i], IncreasedCost)
-					endif
-					return inventory[i]
-				else
-					ObjectToSpawnIn.RemoveModFromInventoryItem(inventory[i], testLegendaryMod)
-				endIf
-			endIf
-			i += 1
-			itemsChecked += 1
-			if i >= inventory.length 
-				i = 0
-			endIf
-		endwhile
-		debug.trace(self + "Didn't find anything to make legendary, exiting and returning none")
+;None when no effect fits the item, or when the item already has one
+ObjectMod Function AddLegendaryMod(ObjectReference item, FormList ListOfSpecificModsToChooseFrom, FormList ListOfSpecificModsToDisallow)
+	int modCount = item.GetAllMods().length
+	if !item.AttachMod(TestLegendaryMod) || item.GetAllMods().length == modCount
 		return none
+	endif
+
+	ObjectMod legendaryMod = getLegendaryForItem(item, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
+	if legendaryMod && item.AttachMod(legendaryMod)
+		return legendaryMod
+	endif
+	return none
 endFunction
 
 ;------------------------------------------------------
+
 ObjectReference Function tryPlaceAtMe(Form formId, ObjectReference ObjectToSpawnIn)
 	ObjectReference item = none;
 	int i = 0
@@ -187,7 +200,7 @@ endFunction
 
 ;------------------------------------------------------
 
-ObjectMod function getLegendaryForItem(Form item, FormList ListOfSpecificModsToChooseFrom = None, FormList ListOfSpecificModsToDisallow = None)
+ObjectMod function getLegendaryForItem(ObjectReference item, FormList ListOfSpecificModsToChooseFrom = None, FormList ListOfSpecificModsToDisallow = None)
 	debug.trace(self + "AddLegendaryMod() item:" + item)
 	ObjectMod[] AllowedMods = GetAllowedMods(item, ListOfSpecificModsToChooseFrom, ListOfSpecificModsToDisallow)
 	ObjectMod[] PreferredMods = new ObjectMod[0]
@@ -232,12 +245,13 @@ endFunction
 
 ;------------------------------------------------------
 
-ObjectMod[] Function GetAllowedMods(Form item, FormList ListOfSpecificModsToChooseFrom = None, FormList ListOfSpecificModsToDisallow = None)
+ObjectMod[] Function GetAllowedMods(ObjectReference item, FormList ListOfSpecificModsToChooseFrom = None, FormList ListOfSpecificModsToDisallow = None)
 	;loop through LegendaryModRules and add appropriate mods to AlloweMods
 	debug.trace(self + "GetAllowedMods() item:" + item)
 	debug.trace(self + "ListOfSpecificModsToDisallow: " + ListOfSpecificModsToDisallow)
 	
 	ObjectMod[] AllowedMods = New ObjectMod[0]
+	bool isGrenade = item.HasKeywordInFormList(WeaponTypeGrenadesKeywordList)
 	
 	int i = 0
 	while (i < LegendaryModRules.Length)
@@ -246,7 +260,7 @@ ObjectMod[] Function GetAllowedMods(Form item, FormList ListOfSpecificModsToChoo
 
 		;debug.trace(self + "ModToConsider: " + ModToConsider)
 		
-		bool continue = !item.HasKeywordInFormList(WeaponTypeGrenadesKeywordList) || Rule.AllowGrenades
+		bool continue = !isGrenade || Rule.AllowGrenades
 		continue = continue && (!ListOfSpecificModsToDisallow || (ListOfSpecificModsToDisallow.Find(ModToConsider) <= -1))
 		continue = continue && (!ListOfSpecificModsToChooseFrom || (ListOfSpecificModsToChooseFrom.Find(ModToConsider) >= 0))
 	

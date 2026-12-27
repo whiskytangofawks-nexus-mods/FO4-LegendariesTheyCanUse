@@ -314,13 +314,13 @@
           },
           {
             "MutagenObjectType": "ScriptObjectProperty",
-            "Name": "IncreasedCost",
-            "Object": "21A6B5:Fallout4.esm"
+            "Name": "LGND_PossibleLegendaryItemBaseLists",
+            "Object": "1CCDA8:Fallout4.esm"
           },
           {
             "MutagenObjectType": "ScriptObjectProperty",
-            "Name": "LGND_PossibleLegendaryItemBaseLists",
-            "Object": "1CCDA8:Fallout4.esm"
+            "Name": "LegendaryItemActorTypes",
+            "Object": "000427:LegendariesTheyCanUse.esp"
           },
           {
             "MutagenObjectType": "ScriptStructListProperty",
